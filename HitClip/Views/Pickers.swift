@@ -1,6 +1,7 @@
 import SwiftUI
 import PhotosUI
 import UIKit
+import UniformTypeIdentifiers
 
 struct VideoPicker: UIViewControllerRepresentable {
     var onPick: ([PHPickerResult]) -> Void
@@ -24,6 +25,63 @@ struct VideoPicker: UIViewControllerRepresentable {
         func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
             picker.dismiss(animated: true)
             onPick(results)
+        }
+    }
+}
+
+/// Files picker that always hands back a private copy (asCopy: true), so iOS 16 never greys files out
+/// and the app never loses access to them.
+struct DocumentPicker: UIViewControllerRepresentable {
+    let types: [UTType]
+    var onPick: (URL) -> Void
+    var onCancel: () -> Void = {}
+
+    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
+        let vc = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: true)
+        vc.allowsMultipleSelection = false
+        vc.shouldShowFileExtensions = true
+        vc.delegate = context.coordinator
+        return vc
+    }
+
+    func updateUIViewController(_ vc: UIDocumentPickerViewController, context: Context) {}
+    func makeCoordinator() -> Coordinator { Coordinator(onPick: onPick, onCancel: onCancel) }
+
+    final class Coordinator: NSObject, UIDocumentPickerDelegate {
+        let onPick: (URL) -> Void
+        let onCancel: () -> Void
+        init(onPick: @escaping (URL) -> Void, onCancel: @escaping () -> Void) { self.onPick = onPick; self.onCancel = onCancel }
+        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+            if let u = urls.first { onPick(u) } else { onCancel() }
+        }
+        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) { onCancel() }
+    }
+
+    static let videoTypes: [UTType] = [.movie, .video, .mpeg4Movie, .quickTimeMovie, .audiovisualContent, .item]
+    static let audioTypes: [UTType] = [.audio, .mp3, .mpeg4Audio, .wav, .item]
+}
+
+/// A short banner at the top for status messages; taps or 3 s dismiss it.
+struct StatusBanner: View {
+    @Binding var text: String?
+
+    var body: some View {
+        if let t = text {
+            Text(t)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.white)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .background(Color.black.opacity(0.82), in: Capsule())
+                .padding(.top, 6)
+                .padding(.horizontal, 20)
+                .transition(.move(edge: .top).combined(with: .opacity))
+                .onTapGesture { text = nil }
+                .task(id: t) {
+                    try? await Task.sleep(nanoseconds: 3_000_000_000)
+                    if text == t { withAnimation { text = nil } }
+                }
         }
     }
 }
