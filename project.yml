@@ -8,8 +8,8 @@ options:
 
 settings:
   base:
-    MARKETING_VERSION: "1.0.0"
-    CURRENT_PROJECT_VERSION: "1"
+    MARKETING_VERSION: "1.1.0"
+    CURRENT_PROJECT_VERSION: "2"
     SWIFT_VERSION: "5.10"
     DEVELOPMENT_TEAM: ""
     CODE_SIGN_STYLE: Automatic
@@ -32,6 +32,8 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.bobbymedia.hitclip
         PRODUCT_NAME: HitClip
         INFOPLIST_FILE: HitClip/Info.plist
+        # Info.plist is hand-written (GENERATE_INFOPLIST_FILE: NO), so the real key lives there; kept here too for reference.
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: "HitClip uses the microphone only when you tap Record Voiceover, so you can talk over your clips."
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         TARGETED_DEVICE_FAMILY: "1,2"

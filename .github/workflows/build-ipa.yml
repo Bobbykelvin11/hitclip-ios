@@ -28,7 +28,7 @@ jobs:
           xcodebuild -version
           swift --version
 
-      - name: Unit tests (transcript stitching, moments, dead air, 9:16 crop, captions, write-ups, posting)
+      - name: Unit tests (moments, dead air, 9:16 + 1-on-1 crops, split sizes, batch edits, mixer, voice presets, voiceover, posting)
         run: |
           set +e
           swift test > swift-test.log 2>&1
@@ -70,6 +70,9 @@ jobs:
           /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP/Info.plist" | grep -qx com.bobbymedia.hitclip
           /usr/libexec/PlistBuddy -c "Print :NSSpeechRecognitionUsageDescription" "$APP/Info.plist"
           /usr/libexec/PlistBuddy -c "Print :NSPhotoLibraryAddUsageDescription" "$APP/Info.plist"
+          /usr/libexec/PlistBuddy -c "Print :NSMicrophoneUsageDescription" "$APP/Info.plist"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Info.plist")" = "1.1.0"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Info.plist")" = "2"
           /usr/libexec/PlistBuddy -c "Print :MinimumOSVersion" "$APP/Info.plist"
           echo "Version: $(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Info.plist") ($(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Info.plist"))"
           if otool -L "$APP/HitClip" | grep -q FoundationModels; then
