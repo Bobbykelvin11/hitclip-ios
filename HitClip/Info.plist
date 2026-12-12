@@ -24,6 +24,8 @@
 	<true/>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>HitClip uses the microphone only when you tap Record Voiceover, so you can talk over your clips.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>HitClip saves your finished clips to the HitClip album.</string>
 	<key>NSPhotoLibraryUsageDescription</key>

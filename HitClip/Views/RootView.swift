@@ -34,6 +34,29 @@ struct RootView: View {
                     }
                 }
                 Section {
+                    Picker("After import", selection: $model.importSplit) {
+                        Text("Best Moments AI").tag(false)
+                        Text("Split into Parts").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    if model.importSplit {
+                        Picker("Split by", selection: $model.importSplitMode) {
+                            ForEach(SplitMode.allCases, id: .self) { Text($0.label).tag($0) }
+                        }
+                        if model.importSplitMode == .parts {
+                            Stepper("(Int(model.importSplitValue)) parts", value: $model.importSplitValue, in: 2...100, step: 1)
+                        } else {
+                            Stepper("Every (Int(model.importSplitValue)) s", value: $model.importSplitValue, in: 5...600, step: 5)
+                        }
+                    }
+                } header: {
+                    Text("Clipping mode")
+                } footer: {
+                    Text(model.importSplit
+                         ? "Group clipping: the whole video is cut into sized parts, each ready to edit, caption and export. You can also split any video later from its clip list."
+                         : "HitClip listens to the video and picks the most viral moments. You can still split it into parts later.")
+                }
+                Section {
                     TextField("Paste a video link", text: $link)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
@@ -92,8 +115,17 @@ struct RootView: View {
         .sheet(isPresented: $showSettings) {
             SettingsView().environmentObject(model)
         }
-        .fileImporter(isPresented: $showFiles, allowedContentTypes: [.movie, .video, .mpeg4Movie, .quickTimeMovie, .audiovisualContent]) { result in
-            if case .success(let url) = result { model.importFile(url) }
+        .sheet(isPresented: $showFiles) {
+            DocumentPicker(types: DocumentPicker.videoTypes) { url in
+                showFiles = false
+                model.importFile(url)
+            } onCancel: {
+                showFiles = false
+            }
+            .ignoresSafeArea()
+        }
+        .overlay(alignment: .top) {
+            StatusBanner(text: $model.status).animation(.easeInOut, value: model.status)
         }
         .overlay {
             if let w = model.work {
