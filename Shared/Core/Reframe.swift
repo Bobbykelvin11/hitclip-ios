@@ -13,14 +13,16 @@ public struct PixelRect: Codable, Equatable, Sendable {
 }
 
 public enum ReframeMode: String, Codable, CaseIterable, Sendable {
-    case track, blurFill, original
+    case track, splitScreen, blurFill, original
     public var label: String {
         switch self {
-        case .track: return "Auto-Reframe 9:16"
-        case .blurFill: return "Blur Fill 9:16"
-        case .original: return "Original Shape"
+        case .track: return "Auto Face-Track 9:16"
+        case .splitScreen: return "1-on-1 Split Screen 9:16"
+        case .blurFill: return "Fill 9:16"
+        case .original: return "Original"
         }
     }
+    public var isVertical: Bool { self != .original }
 }
 
 public enum CropMath {
@@ -65,7 +67,7 @@ public enum CropMath {
     /// Output size for a mode. Original keeps the source shape with the long side at most 1920 (even numbers).
     public static func renderSize(mode: ReframeMode, sourceWidth w: Double, sourceHeight h: Double) -> (width: Double, height: Double) {
         switch mode {
-        case .track, .blurFill: return vertical
+        case .track, .splitScreen, .blurFill: return vertical
         case .original:
             guard w > 0, h > 0 else { return vertical }
             let s = min(1, 1920 / max(w, h))

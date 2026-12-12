@@ -16,12 +16,46 @@ public struct ClipPlan: Codable, Equatable, Sendable, Identifiable {
     public var selected = true
     /// Where the speaker is, found once during analysis (used by Auto-Reframe).
     public var faceTrack: FaceTrack? = nil
+    /// 1.1: speed, colour, 1-on-1 focus, audio studio (voiceover, effects, music, mixer).
+    public var studio = StudioOptions()
+    /// Found by the AI (best moments) or made by Split into Parts.
+    public var origin: ClipOrigin = .ai
 
     public init(rank: Int, span: TimeSpan, viralScore: Int, writing: ClipWriting, transcript: String) {
         self.rank = rank; self.span = span; self.viralScore = viralScore; self.writing = writing; self.transcript = transcript
     }
 
     public var postText: String { PostText.compose(writeUp: writing.writeUp, hashtags: writing.hashtags) }
+
+    enum CodingKeys: String, CodingKey {
+        case id, rank, span, viralScore, writing, transcript, engagement, captions, reframe, captionEdits, selected, faceTrack, studio, origin
+    }
+
+    /// Reads 1.0 projects too (fields added later fall back to their defaults).
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        rank = try c.decode(Int.self, forKey: .rank)
+        span = try c.decode(TimeSpan.self, forKey: .span)
+        viralScore = try c.decodeIfPresent(Int.self, forKey: .viralScore) ?? 50
+        writing = try c.decode(ClipWriting.self, forKey: .writing)
+        transcript = try c.decodeIfPresent(String.self, forKey: .transcript) ?? ""
+        engagement = (try? c.decodeIfPresent(EngagementOptions.self, forKey: .engagement)) ?? EngagementOptions()
+        captions = (try? c.decodeIfPresent(CaptionSettings.self, forKey: .captions)) ?? CaptionSettings()
+        reframe = (try? c.decodeIfPresent(ReframeMode.self, forKey: .reframe)) ?? .track
+        captionEdits = (try? c.decodeIfPresent([Int: String].self, forKey: .captionEdits)) ?? [:]
+        selected = try c.decodeIfPresent(Bool.self, forKey: .selected) ?? true
+        faceTrack = try? c.decodeIfPresent(FaceTrack.self, forKey: .faceTrack)
+        studio = (try? c.decodeIfPresent(StudioOptions.self, forKey: .studio)) ?? StudioOptions()
+        origin = (try? c.decodeIfPresent(ClipOrigin.self, forKey: .origin)) ?? .ai
+    }
+
+    /// Finished length in seconds for a timeline duration (after the speed change).
+    public func finishedDuration(timeline: Double) -> Double { SplitSize.finishedDuration(timelineDuration: timeline, speed: studio.speed) }
+}
+
+public enum ClipOrigin: String, Codable, Sendable {
+    case ai, split
 }
 
 public enum ClipAssembler {
