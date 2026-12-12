@@ -34,8 +34,7 @@ final class PreviewModel: ObservableObject {
                 item.videoComposition = built.videoComposition
                 item.audioMix = built.audioMix
                 item.audioTimePitchAlgorithm = .spectral
-                warning = built.warnings.isEmpty ? nil : built.warnings.joined(separator: "
-")
+                warning = built.warnings.isEmpty ? nil : built.warnings.joined(separator: "\n")
                 if let o = loopObserver { NotificationCenter.default.removeObserver(o) }
                 loopObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { [weak self] _ in
                     Task { @MainActor in

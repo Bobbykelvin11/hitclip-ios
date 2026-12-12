@@ -124,7 +124,7 @@ final class AppModel: ObservableObject {
         do {
             // The document picker hands over a private copy, so it can be moved instead of copied again.
             let name = try Storage.store(url, move: true)
-            status = "Imported (url.lastPathComponent)"
+            status = "Imported \(url.lastPathComponent)"
             analyze(fileName: name, title: url.deletingPathExtension().lastPathComponent)
         } catch {
             errorText = "Couldn't import that file. \(error.localizedDescription)"
@@ -214,13 +214,13 @@ final class AppModel: ObservableObject {
                 parts[i].captions = settings.defaultCaptions
                 parts[i].reframe = settings.defaultReframe
                 if parts[i].span.duration <= Self.maxTrackedPart {
-                    report("Tracking the speaker for part (i + 1) of (parts.count)…", 0.78 + 0.21 * Double(i) / Double(parts.count))
+                    report("Tracking the speaker for part \(i + 1) of \(parts.count)…", 0.78 + 0.21 * Double(i) / Double(parts.count))
                     parts[i].faceTrack = await FaceTracker.track(url, span: parts[i].span)
                 }
             }
             report("Done", 1)
             return HitProject(title: title, fileName: fileName, duration: duration, created: Date(), words: words,
-                              loudness: loudness, clips: parts, engine: "Split into (parts.count) parts", notes: notes)
+                              loudness: loudness, clips: parts, engine: "Split into \(parts.count) parts", notes: notes)
         }
 
         report("Finding the best moments…", 0.72)
@@ -267,7 +267,7 @@ final class AppModel: ObservableObject {
         let spans = SplitPlanner.spans(mode: mode, value: value, duration: p.duration)
         guard !spans.isEmpty else { errorText = "Couldn't split this video."; return }
         let settings = self.settings
-        work = WorkState(title: "Group clipping", stage: "Making (spans.count) parts…", progress: 0)
+        work = WorkState(title: "Group clipping", stage: "Making \(spans.count) parts…", progress: 0)
         job = Task {
             var plans = SplitPlanner.plans(spans: spans, words: p.words, startRank: replace ? 1 : p.clips.count + 1)
             let url = Storage.importURL(p.fileName)
@@ -276,7 +276,7 @@ final class AppModel: ObservableObject {
                 plans[i].captions = settings.defaultCaptions
                 plans[i].reframe = settings.defaultReframe
                 if plans[i].span.duration <= Self.maxTrackedPart {
-                    self.work = WorkState(title: "Group clipping", stage: "Tracking the speaker in part (i + 1) of (plans.count)…",
+                    self.work = WorkState(title: "Group clipping", stage: "Tracking the speaker in part \(i + 1) of \(plans.count)…",
                                           progress: Double(i) / Double(plans.count))
                     plans[i].faceTrack = await FaceTracker.track(url, span: plans[i].span)
                 }
@@ -285,7 +285,7 @@ final class AppModel: ObservableObject {
             cur.clips = replace ? plans : cur.clips + plans
             self.save(cur)
             self.work = nil
-            self.status = "Made (plans.count) parts"
+            self.status = "Made \(plans.count) parts"
         }
     }
 
@@ -296,7 +296,7 @@ final class AppModel: ObservableObject {
         guard !ids.isEmpty else { errorText = "Tick at least one clip first."; return }
         p.clips = edit.apply(to: p.clips, ids: ids)
         save(p)
-        status = "Applied to (ids.count) clip(ids.count == 1 ? "" : "s")"
+        status = "Applied to \(ids.count) clip\(ids.count == 1 ? "" : "s")"
     }
 
     func toggleSelectAll(_ projectID: UUID) {
@@ -317,16 +317,16 @@ final class AppModel: ObservableObject {
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         var ext = url.pathExtension.lowercased()
         if ext.isEmpty { ext = "m4a" }
-        let file = "Sound_(UUID().uuidString.prefix(8)).(ext)"
+        let file = "Sound_\(UUID().uuidString.prefix(8)).\(ext)"
         let dest = Storage.soundsDir.appendingPathComponent(file)
         do {
             do { try FileManager.default.moveItem(at: url, to: dest) } catch { try FileManager.default.copyItem(at: url, to: dest) }
         } catch {
-            errorText = "Couldn't add that sound. (error.localizedDescription)"
+            errorText = "Couldn't add that sound. \(error.localizedDescription)"
             return nil
         }
         let name = url.deletingPathExtension().lastPathComponent
-        status = "Added sound: (name)"
+        status = "Added sound: \(name)"
         return (file, name)
     }
 

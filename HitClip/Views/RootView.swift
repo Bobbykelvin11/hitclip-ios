@@ -41,12 +41,12 @@ struct RootView: View {
                     .pickerStyle(.segmented)
                     if model.importSplit {
                         Picker("Split by", selection: $model.importSplitMode) {
-                            ForEach(SplitMode.allCases, id: .self) { Text($0.label).tag($0) }
+                            ForEach(SplitMode.allCases, id: \.self) { Text($0.label).tag($0) }
                         }
                         if model.importSplitMode == .parts {
-                            Stepper("(Int(model.importSplitValue)) parts", value: $model.importSplitValue, in: 2...100, step: 1)
+                            Stepper("\(Int(model.importSplitValue)) parts", value: $model.importSplitValue, in: 2...100, step: 1)
                         } else {
-                            Stepper("Every (Int(model.importSplitValue)) s", value: $model.importSplitValue, in: 5...600, step: 5)
+                            Stepper("Every \(Int(model.importSplitValue)) s", value: $model.importSplitValue, in: 5...600, step: 5)
                         }
                     }
                 } header: {
