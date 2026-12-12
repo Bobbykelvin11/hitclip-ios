@@ -12,6 +12,14 @@ enum Storage {
     /// Imported long videos (kept out of the Files app).
     static var importsDir: URL { dir(library.appendingPathComponent("Imports", isDirectory: true)) }
     static var projectsDir: URL { dir(library.appendingPathComponent("Projects", isDirectory: true)) }
+    /// Recorded voiceover takes (kept per clip until deleted).
+    static var voiceoversDir: URL { dir(library.appendingPathComponent("Voiceovers", isDirectory: true)) }
+    /// Background sounds / music picked from Files.
+    static var soundsDir: URL { dir(library.appendingPathComponent("Sounds", isDirectory: true)) }
+    /// Effect-processed audio (safe to delete; rebuilt when needed).
+    static var audioCacheDir: URL {
+        dir(FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("AudioFX", isDirectory: true))
+    }
     static var workDir: URL { dir(FileManager.default.temporaryDirectory.appendingPathComponent("Work", isDirectory: true)) }
     /// Shows in the Files app as On My iPhone > HitClip > Clips.
     static var exportsDir: URL { dir(documents.appendingPathComponent("Clips", isDirectory: true)) }

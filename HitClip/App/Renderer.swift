@@ -13,6 +13,9 @@ final class ClipRecipe: @unchecked Sendable {
     let face: FaceTrack?
     let captions: CaptionSettings
     let engagement: EngagementOptions
+    let studio: StudioOptions
+    /// Playback speed (finished-clip time x speed = timeline time).
+    let speed: Double
     let hookImage: CIImage?
     let promptImage: CIImage?
     private var cache: [String: CIImage] = [:]
@@ -20,7 +23,7 @@ final class ClipRecipe: @unchecked Sendable {
 
     init(renderSize: CGSize, orientedSize: CGSize, orientation: CGImagePropertyOrientation, mode: ReframeMode,
          timeline: ClipTimeline, face: FaceTrack?, captions: CaptionSettings, engagement: EngagementOptions,
-         hook: String, prompt: String) {
+         studio: StudioOptions, hook: String, prompt: String) {
         self.renderSize = renderSize
         self.orientedSize = orientedSize
         self.orientation = orientation
@@ -29,6 +32,8 @@ final class ClipRecipe: @unchecked Sendable {
         self.face = face
         self.captions = captions
         self.engagement = engagement
+        self.studio = studio
+        self.speed = SpeedControl.clamp(studio.speed)
         let base = min(renderSize.width, renderSize.height)
         hookImage = engagement.hookBanner ? OverlayArt.hook(hook, base: base).map { CIImage(cgImage: $0) } : nil
         promptImage = engagement.endPrompt ? OverlayArt.prompt(prompt, base: base).map { CIImage(cgImage: $0) } : nil
@@ -53,15 +58,24 @@ final class ClipRecipe: @unchecked Sendable {
 
     /// Draws the finished frame at clip time t (seconds) from one source frame.
     func compose(source: CIImage, time t: Double) -> CIImage {
+        let tl = SpeedControl.timelineTime(t, speed: speed)
         let frame = CGRect(origin: .zero, size: renderSize)
         let black = CIImage(color: CIColor(red: 0, green: 0, blue: 0)).cropped(to: frame)
         var image = black
         if !source.extent.isEmpty && !source.extent.isInfinite {
             var up = source.oriented(orientation)
             up = up.transformed(by: CGAffineTransform(translationX: -up.extent.origin.x, y: -up.extent.origin.y))
-            image = place(up, time: t).cropped(to: frame).composited(over: black)
+            image = place(up, time: tl).cropped(to: frame).composited(over: black)
+            if studio.colorPunch {
+                let c = ColorPunch.pro
+                image = image
+                    .applyingFilter("CIColorControls", parameters: [kCIInputContrastKey: c.contrast, kCIInputSaturationKey: c.saturation,
+                                                                    kCIInputBrightnessKey: c.brightness])
+                    .applyingFilter("CIVibrance", parameters: ["inputAmount": c.vibrance])
+                    .cropped(to: frame)
+            }
         }
-        image = overlays(on: image, time: t)
+        image = overlays(on: image, time: tl, clipTime: t)
         return image.cropped(to: frame)
     }
 
@@ -77,6 +91,15 @@ final class ClipRecipe: @unchecked Sendable {
             let t1 = CGAffineTransform(translationX: CGFloat(-crop.x), y: CGFloat(-ciY))
                 .concatenating(CGAffineTransform(scaleX: CGFloat(RW / crop.width), y: CGFloat(RH / crop.height)))
             return up.transformed(by: t1)
+        case .splitScreen:
+            let l = DualSplitLayout.make(sourceWidth: W, sourceHeight: H, renderWidth: RW, renderHeight: RH,
+                                         focusA: studio.focusA, focusB: studio.focusB, dividerHeight: max(4, RH * 0.003),
+                                         zoom: zoom, swap: studio.swapSpeakers)
+            let top = panel(up, crop: l.topCrop, into: l.topPanel, H: H, RH: RH)
+            let bottom = panel(up, crop: l.bottomCrop, into: l.bottomPanel, H: H, RH: RH)
+            let dividerRect = CGRect(x: l.divider.x, y: RH - l.divider.y - l.divider.height, width: l.divider.width, height: l.divider.height)
+            let divider = CIImage(color: CIColor(red: 1, green: 1, blue: 1, alpha: 0.92)).cropped(to: dividerRect)
+            return divider.composited(over: top.composited(over: bottom))
         case .blurFill:
             let fill = CropMath.aspectFill(width: W, height: H, into: RW, RH)
             let bgT = CGAffineTransform(scaleX: CGFloat(fill.width / W), y: CGFloat(fill.height / H))
@@ -92,6 +115,18 @@ final class ClipRecipe: @unchecked Sendable {
         }
     }
 
+    /// One source window (top-left origin pixels) scaled into one panel of the frame (top-left origin).
+    func panel(_ up: CIImage, crop: PixelRect, into panel: PixelRect, H: Double, RH: Double) -> CIImage {
+        guard crop.width > 0, crop.height > 0 else { return CIImage.empty() }
+        let sx = panel.width / crop.width, sy = panel.height / crop.height
+        let cropY = H - crop.y - crop.height
+        let panelY = RH - panel.y - panel.height
+        let tr = CGAffineTransform(translationX: CGFloat(-crop.x), y: CGFloat(-cropY))
+            .concatenating(CGAffineTransform(scaleX: CGFloat(sx), y: CGFloat(sy)))
+            .concatenating(CGAffineTransform(translationX: CGFloat(panel.x), y: CGFloat(panelY)))
+        return up.transformed(by: tr).cropped(to: CGRect(x: panel.x, y: panelY, width: panel.width, height: panel.height))
+    }
+
     /// Source fitted inside the frame, zoomed around the frame center.
     func fitted(_ up: CIImage, W: Double, H: Double, RW: Double, RH: Double, zoom: Double) -> CIImage {
         let fit = CropMath.aspectFit(width: W, height: H, into: RW, RH)
@@ -103,7 +138,9 @@ final class ClipRecipe: @unchecked Sendable {
         return up.transformed(by: tr).cropped(to: visible)
     }
 
-    func overlays(on base: CIImage, time t: Double) -> CIImage {
+    /// t = timeline time (captions, progress); clipTime = real finished-clip time (hook and end prompt keep their real 3 s).
+    func overlays(on base: CIImage, time t: Double, clipTime: Double) -> CIImage {
+        let finished = timeline.duration / speed
         var image = base
         let RW = renderSize.width, RH = renderSize.height
         if captions.enabled, let p = CaptionPager.page(at: t, in: timeline.pages),
@@ -111,13 +148,13 @@ final class ClipRecipe: @unchecked Sendable {
             image = put(img, centerX: 0.5, centerYTop: captions.positionY, scale: 1, alpha: 1).composited(over: image)
         }
         if let hook = hookImage {
-            let a = OverlayTiming.hookAlpha(t)
+            let a = OverlayTiming.hookAlpha(clipTime)
             if a > 0.001 {
-                image = put(hook, centerX: 0.5, centerYTop: 0.15, scale: OverlayTiming.hookScale(t), alpha: a).composited(over: image)
+                image = put(hook, centerX: 0.5, centerYTop: 0.15, scale: OverlayTiming.hookScale(clipTime), alpha: a).composited(over: image)
             }
         }
         if let prompt = promptImage {
-            let a = OverlayTiming.promptAlpha(t, clipDuration: timeline.duration)
+            let a = OverlayTiming.promptAlpha(clipTime, clipDuration: finished)
             if a > 0.001 {
                 image = put(prompt, centerX: 0.5, centerYTop: 0.42, scale: 0.94 + 0.06 * a, alpha: a).composited(over: image)
             }
@@ -218,6 +255,8 @@ struct BuiltClip: @unchecked Sendable {
     let videoComposition: AVMutableVideoComposition
     let audioMix: AVMutableAudioMix?
     let duration: Double
+    /// Things that didn't work but didn't stop the clip (shown in the editor, never silent).
+    var warnings: [String] = []
 }
 
 enum ClipBuilder {
@@ -239,6 +278,10 @@ enum ClipBuilder {
         let (natural, preferred, range, fps) = try await vTrack.load(.naturalSize, .preferredTransform, .timeRange, .nominalFrameRate)
         let aTrack = try await asset.loadTracks(withMediaType: .audio).first
         let sourceEnd = CMTimeRangeGetEnd(range).seconds
+        let speed = SpeedControl.clamp(plan.studio.speed)
+        let audio = plan.studio.audio
+        let gains = AudioMixMath.gains(audio)
+        var warnings: [String] = []
 
         let timeline = ClipTimeline.build(plan: plan, words: project.words, loudness: project.loudness, deadAir: deadAir)
         let comp = AVMutableComposition()
@@ -248,29 +291,135 @@ enum ClipBuilder {
         let ca = aTrack != nil ? comp.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) : nil
         var cursor = CMTime.zero
         var joins: [Double] = []
+        var ranges: [CMTimeRange] = []
         for piece in timeline.map.pieces {
             let s = max(0, piece.start), e = min(piece.end, sourceEnd)
             if e - s < 0.04 { continue }
             let r = CMTimeRange(start: cm(s), end: cm(e))
             try cv.insertTimeRange(r, of: vTrack, at: cursor)
             if let ca, let aTrack { try? ca.insertTimeRange(r, of: aTrack, at: cursor) }
+            ranges.append(r)
             cursor = CMTimeAdd(cursor, r.duration)
             joins.append(cursor.seconds)
         }
         if cursor.seconds < 0.1 { throw AppError.message("This clip is empty.") }
         joins.removeLast()
 
-        var mix: AVMutableAudioMix? = nil
-        if let ca {
-            // Tiny fades at each cut so dead-air trims never click.
-            let p = AVMutableAudioMixInputParameters(track: ca)
-            p.setVolume(1, at: .zero)
-            for j in joins where j > 0.05 {
-                p.setVolumeRamp(fromStartVolume: 1, toEndVolume: 0, timeRange: CMTimeRange(start: cm(j - 0.025), duration: cm(0.025)))
-                p.setVolumeRamp(fromStartVolume: 0, toEndVolume: 1, timeRange: CMTimeRange(start: cm(j), duration: cm(0.03)))
+        // Voice effect on the original sound (rendered offline, then swapped in).
+        var fxBaked = false
+        if let ca, let aTrack, audio.voiceEffect != .original, gains.original > 0 {
+            do {
+                let key = project.fileName + "|" + ranges.map { String(format: "%.3f-%.3f", $0.start.seconds, $0.end.seconds) }.joined(separator: ",")
+                let fxURL = try await AudioPrep.processedOriginal(sourceURL: url, track: aTrack, ranges: ranges, joins: joins,
+                                                                  preset: audio.voiceEffect, cacheKey: key)
+                let fxAsset = AVURLAsset(url: fxURL)
+                if let fxTrack = try await fxAsset.loadTracks(withMediaType: .audio).first {
+                    let fxDur = try await fxAsset.load(.duration)
+                    ca.removeTimeRange(CMTimeRange(start: .zero, duration: cursor))
+                    try ca.insertTimeRange(CMTimeRange(start: .zero, duration: CMTimeMinimum(fxDur, cursor)), of: fxTrack, at: .zero)
+                    fxBaked = true
+                }
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                warnings.append("Voice effect skipped: \(error.localizedDescription)")
             }
+        }
+
+        // Speed change (video + original sound together; pitch is kept by the time-pitch algorithm).
+        if abs(speed - 1) > 0.001 {
+            let whole = CMTimeRange(start: .zero, duration: cursor)
+            let target = cm(cursor.seconds / speed)
+            cv.scaleTimeRange(whole, toDuration: target)
+            ca?.scaleTimeRange(whole, toDuration: target)
+        }
+        let videoDuration = cv.timeRange.duration
+        let finished = videoDuration.seconds
+        let cutTimes = fxBaked ? [] : joins.map { $0 / speed }.filter { $0 > 0.05 }
+
+        // Optional voiceover.
+        var voTrack: AVMutableCompositionTrack? = nil
+        var voSpan: TimeSpan? = nil
+        if let take = audio.voiceover {
+            let raw = Storage.voiceoversDir.appendingPathComponent(take.fileName)
+            if !FileManager.default.fileExists(atPath: raw.path) {
+                warnings.append("The voiceover recording is missing. Record it again in the Audio tab.")
+            } else if let span = take.span(clipDuration: finished) {
+                var voURL = raw
+                if audio.voiceoverEffect != .original || gains.voiceoverBoostDB > 0 {
+                    do { voURL = try AudioPrep.processedVoiceover(raw, preset: audio.voiceoverEffect, boostDB: gains.voiceoverBoostDB) }
+                    catch { warnings.append("Voiceover effect skipped: \(error.localizedDescription)") }
+                }
+                let voAsset = AVURLAsset(url: voURL)
+                if let t = try? await voAsset.loadTracks(withMediaType: .audio).first,
+                   let track = comp.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) {
+                    let avail = (try? await voAsset.load(.duration).seconds) ?? take.duration
+                    let len = min(span.duration, avail)
+                    if len > 0.05 {
+                        try track.insertTimeRange(CMTimeRange(start: .zero, duration: cm(len)), of: t, at: cm(span.start))
+                        voTrack = track
+                        voSpan = TimeSpan(span.start, span.start + len)
+                    }
+                } else {
+                    warnings.append("The voiceover recording can't be read. Record it again.")
+                }
+            } else {
+                warnings.append("The voiceover starts after the end of this clip (the clip got shorter). Record it again.")
+            }
+        }
+
+        // Optional background sound / music (looped to fill the clip).
+        var musicTrack: AVMutableCompositionTrack? = nil
+        if let mf = audio.musicFile {
+            let mURL = Storage.soundsDir.appendingPathComponent(mf)
+            let mAsset = AVURLAsset(url: mURL)
+            let tracks = (try? await mAsset.loadTracks(withMediaType: .audio)) ?? []
+            let mDur = (try? await mAsset.load(.duration).seconds) ?? 0
+            if let mt = tracks.first, mDur > 0.2, gains.music > 0,
+               let track = comp.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) {
+                var at = 0.0
+                while at < finished - 0.02 {
+                    let len = min(mDur, finished - at)
+                    try track.insertTimeRange(CMTimeRange(start: .zero, duration: cm(len)), of: mt, at: cm(at))
+                    at += len
+                }
+                musicTrack = track
+            } else if tracks.isEmpty || mDur <= 0.2 {
+                warnings.append("The added sound (\(audio.musicName ?? mf)) can't be read. Pick it again.")
+            }
+        }
+
+        // Nothing may run past the picture.
+        for t in [ca, voTrack, musicTrack].compactMap({ $0 }) {
+            let end = CMTimeRangeGetEnd(t.timeRange)
+            if CMTimeCompare(end, videoDuration) > 0 {
+                t.removeTimeRange(CMTimeRange(start: videoDuration, end: end))
+            }
+        }
+
+        // 3-channel mixer with auto-duck under the voiceover.
+        var params: [AVMutableAudioMixInputParameters] = []
+        if let ca {
+            let p = AVMutableAudioMixInputParameters(track: ca)
+            AudioMixer.apply(VolumeEnvelope.ramps(duration: finished, base: gains.original, duckSpan: voSpan, duckFactor: gains.duckOriginal,
+                                                  cuts: cutTimes), to: p)
+            params.append(p)
+        }
+        if let voTrack {
+            let p = AVMutableAudioMixInputParameters(track: voTrack)
+            p.setVolume(Float(gains.voiceover), at: .zero)
+            params.append(p)
+        }
+        if let musicTrack {
+            let p = AVMutableAudioMixInputParameters(track: musicTrack)
+            AudioMixer.apply(VolumeEnvelope.ramps(duration: finished, base: gains.music, duckSpan: voSpan, duckFactor: gains.duckMusic,
+                                                  fadeOutEnd: finished > 4 ? 1 : 0), to: p)
+            params.append(p)
+        }
+        var mix: AVMutableAudioMix? = nil
+        if !params.isEmpty {
             let m = AVMutableAudioMix()
-            m.inputParameters = [p]
+            m.inputParameters = params
             mix = m
         }
 
@@ -281,13 +430,13 @@ enum ClipBuilder {
         let renderSize = CGSize(width: rs.width, height: rs.height)
         let recipe = ClipRecipe(renderSize: renderSize, orientedSize: oriented, orientation: o, mode: plan.reframe,
                                 timeline: timeline, face: plan.faceTrack, captions: plan.captions, engagement: plan.engagement,
-                                hook: plan.writing.hook, prompt: plan.writing.cta)
+                                studio: plan.studio, hook: plan.writing.hook, prompt: plan.writing.cta)
         let vc = AVMutableVideoComposition()
         vc.customVideoCompositorClass = ClipCompositor.self
         vc.renderSize = renderSize
         let rate = fps > 1 ? min(60, max(24, Int32(fps.rounded()))) : 30
         vc.frameDuration = CMTime(value: 1, timescale: rate)
         vc.instructions = [ClipInstruction(timeRange: CMTimeRange(start: .zero, duration: comp.duration), trackID: cv.trackID, recipe: recipe)]
-        return BuiltClip(composition: comp, videoComposition: vc, audioMix: mix, duration: cursor.seconds)
+        return BuiltClip(composition: comp, videoComposition: vc, audioMix: mix, duration: finished, warnings: warnings)
     }
 }

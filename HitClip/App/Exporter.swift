@@ -17,6 +17,7 @@ enum ClipExporter {
         session.outputFileType = .mp4
         session.videoComposition = built.videoComposition
         session.audioMix = built.audioMix
+        session.audioTimePitchAlgorithm = .spectral
         session.metadata = []
         session.metadataItemFilter = AVMetadataItemFilter.forSharing()
         session.shouldOptimizeForNetworkUse = true
