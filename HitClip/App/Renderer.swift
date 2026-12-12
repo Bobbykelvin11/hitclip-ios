@@ -71,7 +71,7 @@ final class ClipRecipe: @unchecked Sendable {
         let zoom = engagement.emphasisZoom ? timeline.zoom.zoom(at: t) : 1
         switch mode {
         case .track:
-            let center = face?.center(at: timeline.map.toSource(t)) ?? (0.5, 0.42)
+            let center: (x: Double, y: Double) = face?.center(at: timeline.map.toSource(t)) ?? (x: 0.5, y: 0.42)
             let crop = CropMath.crop916(sourceWidth: W, sourceHeight: H, centerX: center.x, centerY: center.y, zoom: zoom)
             let ciY = H - crop.y - crop.height
             let t1 = CGAffineTransform(translationX: CGFloat(-crop.x), y: CGFloat(-ciY))
